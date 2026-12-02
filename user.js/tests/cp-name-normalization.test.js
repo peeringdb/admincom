@@ -117,6 +117,24 @@ test('stripCompanyTypeSuffix', async (t) => {
     assert.equal(lib.stripCompanyTypeSuffix('Phylaxis, Inc. USA'), 'Phylaxis');
   });
 
+  await t.test('legal suffix after a parenthesized group strips and keeps the group', () => {
+    assert.equal(lib.stripCompanyTypeSuffix('Example Widgets (London) Pty Limited'), 'Example Widgets (London)');
+    assert.equal(lib.stripCompanyTypeSuffix('Example Widgets (London) Pty'), 'Example Widgets (London)');
+    assert.equal(lib.stripCompanyTypeSuffix('Acme Net (HK) Co., Ltd.'), 'Acme Net (HK)');
+    assert.equal(lib.stripCompanyTypeSuffix('Acme Net (Europe) GmbH'), 'Acme Net (Europe)');
+  });
+
+  await t.test('legal form in its own parenthesized group after another group strips whole', () => {
+    assert.equal(lib.stripCompanyTypeSuffix('Example Telecom (ZA) (Pty) Ltd'), 'Example Telecom (ZA)');
+    assert.equal(lib.stripCompanyTypeSuffix('Example Telecom (HK) (Pvt) Ltd.'), 'Example Telecom (HK)');
+    assert.equal(lib.stripCompanyTypeSuffix('Example Telecom (Pty) Ltd'), 'Example Telecom');
+  });
+
+  await t.test('legal word inside a parenthesized group is not cut out of the group', () => {
+    assert.equal(lib.stripCompanyTypeSuffix('Some Name (Foo Ltd)'), 'Some Name (Foo Ltd)');
+    assert.equal(lib.stripCompanyTypeSuffix('Foo Ltd (UK)'), 'Foo Ltd (UK)');
+  });
+
   await t.test('empty and no-suffix input pass through unchanged', () => {
     assert.equal(lib.stripCompanyTypeSuffix(''), '');
     assert.equal(lib.stripCompanyTypeSuffix('Just A Name'), 'Just A Name');

@@ -355,6 +355,36 @@ function stripCompanyTypeSuffix(name) {
     "i",
   );
 
+  // Fallback variants of the two trailing regexes. The default separator class
+  // includes "(" and ")", so for "Foo (London) Pty" the leftmost match starts at the
+  // ")" and the strip would orphan "(London". The balanced-paren guard rejects that,
+  // which used to leave the suffix in place. In these variants the separator before
+  // the token excludes ")" (but still allows "("), so the match can never begin at
+  // the closing paren of an earlier group: "Foo (London) Pty" -> "Foo (London)",
+  // and a suffix in its own group goes whole: "Foo (ZA) (Pty)" -> "Foo (ZA)".
+  const suffixRegexKeepCloseParen = new RegExp(
+    `(?:[\\s,(._-]+)(?:${legalSuffixPatterns.join("|")})\\.?[\\s,()._-]*$`,
+    "i",
+  );
+  const trailingPrefixRegexKeepCloseParen = new RegExp(
+    `(?:[\\s,(._-]+)(?:${legalPrefixPatterns.join("|")})\\.?[\\s,()._-]*$`,
+    "i",
+  );
+
+  /**
+   * Strips one trailing legal token without orphaning a balanced "(".
+   * @param {string} value - Current candidate.
+   * @param {RegExp} regex - Default trailing regex (separator may include parens).
+   * @param {RegExp} regexKeepCloseParen - Fallback regex whose leading separator excludes ")".
+   * @returns {string} Stripped value, or the input when no safe strip exists.
+   */
+  const stripTrailingLegalToken = (value, regex, regexKeepCloseParen) => {
+    const stripped = value.replace(regex, "").trim().replace(/[\s,().-]+$/g, "").trim();
+    if (!hasBalancedParens(value) || hasBalancedParens(stripped)) return stripped;
+    const fallback = value.replace(regexKeepCloseParen, "").trim().replace(/[\s,.-]+$/g, "").trim();
+    return hasBalancedParens(fallback) ? fallback : value;
+  };
+
   let candidate = original;
   let previous = "";
   const hadPrivatelyOwnedEntrepreneurPrefix = /^PRIVATELY\s+OWNED\s+ENTREPRENEUR\b/i.test(original);
@@ -389,12 +419,9 @@ function stripCompanyTypeSuffix(name) {
     // without this the next pass strips "Me" as a Brazilian ME suffix.
     if (isKnownIntactName(candidate)) break;
     previous = candidate;
-    const stripped = candidate.replace(suffixRegex, "").trim().replace(/[\s,().-]+$/g, "").trim();
-    // Reject a strip that orphans a real "(" that was balanced before this step --
-    // see hasBalancedParens() above for why the separator class can do this.
-    if (!hasBalancedParens(candidate) || hasBalancedParens(stripped)) {
-      candidate = stripped;
-    }
+    // Never orphan a real "(" that was balanced before this step -- see
+    // hasBalancedParens() above and stripTrailingLegalToken().
+    candidate = stripTrailingLegalToken(candidate, suffixRegex, suffixRegexKeepCloseParen);
   }
 
   // Strip trailing prefix-type legal tokens when source ordering is reversed
@@ -402,10 +429,7 @@ function stripCompanyTypeSuffix(name) {
   previous = "";
   while (candidate && candidate !== previous && trailingPrefixRegex.test(candidate)) {
     previous = candidate;
-    const stripped = candidate.replace(trailingPrefixRegex, "").trim().replace(/[\s,().-]+$/g, "").trim();
-    if (!hasBalancedParens(candidate) || hasBalancedParens(stripped)) {
-      candidate = stripped;
-    }
+    candidate = stripTrailingLegalToken(candidate, trailingPrefixRegex, trailingPrefixRegexKeepCloseParen);
   }
 
   // For "Privately owned entrepreneur ..." names, drop trailing ISO country code tails.
